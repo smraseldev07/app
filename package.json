@@ -1,11 +1,12 @@
 {
-  "name": "pizzahub-server",
+  "name": "bechedaw-server",
   "version": "1.0.0",
-  "description": "Express API + Better Auth server for the PizzaHub",
-  "main": "index.js",
+  "description": "Bechedaw.com — Community Buy & Sell Marketplace API (Express + MongoDB + Better Auth + Stripe)",
+  "main": "src/server.js",
   "scripts": {
-    "start": "node index.js",
-    "dev": "node index.js"
+    "start": "node src/server.js",
+    "dev": "node src/server.js",
+    "seed": "node src/scripts/seed.js"
   },
   "keywords": [],
   "author": "",
