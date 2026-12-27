@@ -24,7 +24,10 @@ const app = express();
 const port = process.env.PORT || 8000;
 
 function allowedOrigins() {
-  const set = new Set(["https://web-phi-bice-5a53qyn7ig.vercel.app"]);
+  const set = new Set([
+    "http://localhost:3000",
+    "https://web-phi-bice-5a53qyn7ig.vercel.app",
+  ]);
   (process.env.CLIENT_URL || "")
     .split(",")
     .map((s) => s.trim().replace(/\/$/, ""))
@@ -34,11 +37,24 @@ function allowedOrigins() {
 }
 const ORIGINS = allowedOrigins();
 
+// Deployed frontends: exact origins from CLIENT_URL (above) plus any Vercel
+// deployment domain — preview/production URLs change per deploy, and a
+// missing entry makes token/session requests from the browser fail with
+// "Unauthorized. Please log in again." far from the real cause.
+// Set CLIENT_URL to your production frontend URL for a strict allow-list.
+const VERCEL_ORIGIN = /^https:\/\/[a-z0-9][a-z0-9-]*\.vercel\.app$/i;
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  const normalized = origin.replace(/\/$/, "");
+  return ORIGINS.has(normalized) || VERCEL_ORIGIN.test(normalized);
+}
+
 // CORS + Better Auth mounted BEFORE express.json (preserved working order).
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || ORIGINS.has(origin.replace(/\/$/, ""))) callback(null, true);
+      if (isAllowedOrigin(origin)) callback(null, true);
       else callback(new Error("Not allowed by CORS"));
     },
     credentials: true,

@@ -8,14 +8,66 @@ import { fail, serializeUser, findUserById, normalizeRole } from "../utils/helpe
 // payload alone and never the frontend. This is the preserved, working
 // verification approach from the existing project — strengthened with
 // isBanned enforcement.
-const AUTH_BASE_URL = (process.env.BETTER_AUTH_URL || "http://localhost:8000").replace(/\/$/, "");
-const jwks = createRemoteJWKSet(new URL(`${AUTH_BASE_URL}/api/auth/jwks`));
+// JWKS verification must work in deployment even if BETTER_AUTH_URL is
+// misconfigured (a very common cause of "login works, then Unauthorized":
+// BETTER_AUTH_URL left as http://localhost:8000 on the deployed server, so
+// JWKS is fetched from a non-existent localhost and every verification
+// fails). We therefore try, in order:
+//   1. the actual public origin of THIS request (x-forwarded-host/proto or
+//      Host header) — always correct wherever the API is hosted;
+//   2. BETTER_AUTH_URL from the environment;
+//   3. localhost dev fallback.
+// The token's signature still has to verify against a real JWKS — this only
+// widens WHERE we fetch the public keys from, never trusts payloads.
+const jwksCache = new Map();
+function getJwks(baseUrl) {
+  if (!jwksCache.has(baseUrl)) {
+    jwksCache.set(baseUrl, createRemoteJWKSet(new URL(`${baseUrl}/api/auth/jwks`)));
+  }
+  return jwksCache.get(baseUrl);
+}
+
+export function candidateBaseUrls(req) {
+  const bases = [];
+  const push = (u) => {
+    if (!u) return;
+    const normalized = String(u).trim().replace(/\/$/, "");
+    if (normalized && !bases.includes(normalized)) bases.push(normalized);
+  };
+  const host = req?.headers?.["x-forwarded-host"] || req?.headers?.host;
+  if (host) {
+    const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "http").split(",")[0].trim();
+    push(`${proto}://${String(host).split(",")[0].trim()}`);
+  }
+  push(process.env.BETTER_AUTH_URL);
+  push(`http://localhost:${process.env.PORT || 8000}`);
+  return bases;
+}
+
+async function verifyToken(token, req) {
+  const bases = candidateBaseUrls(req);
+  let lastError = null;
+  for (const base of bases) {
+    try {
+      return await jwtVerify(token, getJwks(base));
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  if (lastError) {
+    const reason = lastError.code === "ERR_JWKS_NO_MATCHING_KEY" ? "no matching JWKS key"
+      : lastError.code ? String(lastError.code)
+      : lastError.message?.slice(0, 120);
+    console.warn(`[auth] JWT verification failed (tried ${bases.join(", ")}): ${reason}. If this is production, check BETTER_AUTH_URL points at the deployed API URL.`);
+  }
+  throw lastError || new Error("JWT verification failed");
+}
 
 async function loadUserFromToken(req) {
   const header = req.headers.authorization || "";
   const [scheme, token] = header.split(" ");
   if (!/^Bearer$/i.test(scheme || "") || !token) return null;
-  const { payload } = await jwtVerify(token, jwks);
+  const { payload } = await verifyToken(token, req);
   const userId = payload.sub || payload.id;
   const { users } = await getCollections();
   const doc = await findUserById(users, userId);

@@ -8,6 +8,19 @@ import { fail } from "../utils/helpers.js";
 // Preserved from the existing project: ImgBB primary, local /uploads fallback.
 const AUTH_BASE_URL = (process.env.BETTER_AUTH_URL || "http://localhost:8000").replace(/\/$/, "");
 
+// In deployment BETTER_AUTH_URL may still say localhost — prefer the actual
+// request origin for locally-stored upload URLs so images don't point at
+// http://localhost:8000 from the deployed site.
+function publicBaseUrl(req) {
+  const host = req?.headers?.["x-forwarded-host"] || req?.headers?.host;
+  const envIsLocal = /^https?:\/\/localhost(:\d+)?$/i.test(AUTH_BASE_URL);
+  if (host && envIsLocal && !/^localhost(:\d+)?$/i.test(String(host))) {
+    const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+    return `${proto}://${String(host).split(",")[0].trim()}`;
+  }
+  return AUTH_BASE_URL;
+}
+
 export const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -40,11 +53,11 @@ export function mountUploads(app) {
   return { UPLOAD_DIR, expressStatic };
 }
 
-function saveImageLocally(file) {
+function saveImageLocally(file, req) {
   const ext = MIME_TO_EXT[file.mimetype] || ".png";
   const filename = `${Date.now()}-${crypto.randomBytes(8).toString("hex")}${ext}`;
   fs.writeFileSync(path.join(UPLOAD_DIR, filename), file.buffer);
-  const url = `${AUTH_BASE_URL}/uploads/${filename}`;
+  const url = `${publicBaseUrl(req)}/uploads/${filename}`;
   return { url, displayUrl: url };
 }
 
@@ -77,7 +90,7 @@ export async function handleImageUpload(req, res) {
     }
   }
   try {
-    const saved = saveImageLocally(req.file);
+    const saved = saveImageLocally(req.file, req);
     return res.json({ success: true, ...saved, hostedBy: "local" });
   } catch (err) {
     console.error("Local image save error:", err?.message);
