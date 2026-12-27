@@ -14,7 +14,7 @@ const db = await getDb();
 const ALLOWED_ROLES = ["user", "seller"];
 
 function trustedOrigins() {
-  const list = new Set(["http://localhost:3000"]);
+  const list = new Set(["https://web-phi-bice-5a53qyn7ig.vercel.app"]);
   const fromEnv = (process.env.CLIENT_URL || "")
     .split(",")
     .map((s) => s.trim())

@@ -24,7 +24,7 @@ const app = express();
 const port = process.env.PORT || 8000;
 
 function allowedOrigins() {
-  const set = new Set(["http://localhost:3000"]);
+  const set = new Set(["https://web-phi-bice-5a53qyn7ig.vercel.app"]);
   (process.env.CLIENT_URL || "")
     .split(",")
     .map((s) => s.trim().replace(/\/$/, ""))
