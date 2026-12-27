@@ -44,7 +44,7 @@ async function main() {
   await ensureDefaultCategories();
   const cols = await getCollections();
 
-  const admin = await signUp({ name: "Bechedaw Admin", email: "admin@bechedaw.test", role: "user" });
+  const admin = await signUp({ name: "BechaBuy Admin", email: "admin@bechedaw.test", role: "user" });
   if (admin) await setRole("admin@bechedaw.test", { role: "admin", sellerStatus: "none", isBanned: false });
 
   const buyer = await signUp({ name: "Demo Buyer", email: "buyer@bechedaw.test", role: "user" });

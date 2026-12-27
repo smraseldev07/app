@@ -58,10 +58,10 @@ app.get("/health", async (req, res) => {
   } catch {
     dbStatus = "disconnected";
   }
-  res.json({ success: true, ok: dbStatus === "connected", service: "Bechedaw.com API", db: dbStatus, timestamp: new Date().toISOString() });
+  res.json({ success: true, ok: dbStatus === "connected", service: "BechaBuy API", db: dbStatus, timestamp: new Date().toISOString() });
 });
 app.get("/api/health", (req, res) => res.redirect(307, "/health"));
-app.get("/", (req, res) => res.json({ success: true, service: "Bechedaw.com API", message: "Community Buy & Sell Marketplace API. See /health." }));
+app.get("/", (req, res) => res.json({ success: true, service: "BechaBuy API", message: "Community Buy & Sell Marketplace API. See /health." }));
 
 // ---- Uploads ----------------------------------------------------------------
 app.post("/api/upload/profile-image", upload.single("image"), handleImageUpload);
@@ -102,7 +102,7 @@ app.post("/api/newsletter", async (req, res) => {
   if (!cols.db.collection) return fail(res, 500, "Database unavailable.");
   const col = cols.db.collection("newsletterSubscribers");
   await col.updateOne({ email }, { $set: { email, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } }, { upsert: true });
-  res.json({ success: true, message: "Subscribed to the Bechedaw newsletter." });
+  res.json({ success: true, message: "Subscribed to the BechaBuy newsletter." });
 });
 
 app.post("/api/contact", async (req, res) => {

@@ -3,7 +3,7 @@ import { getCollections } from "../../config/db.js";
 import { optionalAuth } from "../../middleware/authMiddleware.js";
 import { fail, escapeRegex, serializeListing, rateLimit } from "../../utils/helpers.js";
 
-// Bechedaw Assistant — backend-only AI (Gemini key never leaves the server).
+// BechaBuy Assistant — backend-only AI (Gemini key never leaves the server).
 // Recommendations ALWAYS come from real approved listings in MongoDB: the
 // backend searches/filters first, then (when configured) asks Gemini to
 // explain/rank only that safe public data. If Gemini is missing or fails,
@@ -46,12 +46,12 @@ function contextFaqAnswer(websiteContext, message) {
   }
   // Signal tokens: drop question stopwords and the site name itself, which
   // appear in almost every FAQ question and would drown out the real topic
-  // (e.g. "Is Bechedaw.com secure?" must match the "secure" question).
-  const STOP_Q = new Set(["what", "is", "are", "can", "do", "does", "how", "the", "a", "an", "i", "you", "we", "it", "on", "in", "of", "to", "bechedaw", "com", "need", "want", "looking", "find", "please"]);
+  // (e.g. "Is BechaBuy secure?" must match the "secure" question).
+  const STOP_Q = new Set(["what", "is", "are", "can", "do", "does", "how", "the", "a", "an", "i", "you", "we", "it", "on", "in", "of", "to", "bechedaw", "bechabuy", "com", "need", "want", "looking", "find", "please"]);
   const tokens = [...new Set(message.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP_Q.has(w)))];
   if (!tokens.length) {
-    // Pure site-name question, e.g. "What is Bechedaw.com?" → first FAQ answer.
-    const first = pairs.find((p) => p.q.includes("bechedaw"));
+    // Pure site-name question, e.g. "What is BechaBuy?" → first FAQ answer.
+    const first = pairs.find((p) => p.q.includes("bechabuy") || p.q.includes("bechedaw"));
     if (first) return { answer: first.answer, score: 3 };
   }
   let best = null;
@@ -75,7 +75,7 @@ function contextFaqAnswer(websiteContext, message) {
 }
 
 function faqReply(lower) {
-  if (/sell|seller|listing|become a seller/.test(lower)) return "To sell on Bechedaw.com: create an account, choose \"Sell\", and submit your seller application with business details and NID/document. After an admin approves you, listings you create start as pending and go public once approved. See Become a Seller in the menu.";
+  if (/sell|seller|listing|become a seller/.test(lower)) return "To sell on BechaBuy: create an account, choose \"Sell\", and submit your seller application with business details and NID/document. After an admin approves you, listings you create start as pending and go public once approved. See Become a Seller in the menu.";
   if (/pay|stripe|checkout|payment/.test(lower)) return "Payments are completed securely with Stripe Checkout. When you click Buy Now, the price is always taken from the listing in our database — never typed in by the browser. After checkout returns, our server re-verifies the paid session with Stripe before marking your order paid. You can retry verification safely; it never double-charges.";
   if (/review|rating/.test(lower)) return "You can leave a 1–5 star review only after your order is delivered, and only once per order. Open Dashboard → My Orders → order details to review a delivered purchase.";
   if (/ship|deliver|delivery/.test(lower)) return "After payment is verified, your order is confirmed. The seller marks it shipped, and you confirm delivery from My Orders. Only then can you leave a review.";
@@ -92,14 +92,14 @@ async function callGemini({ message, listings, categories, websiteContext }) {
     price: l.price, category: l.categoryName, condition: l.condition, location: l.location, views: l.views,
   }));
   const prompt = [
-    "You are Bechedaw Assistant, the shopping assistant for Bechedaw.com, a community buy & sell marketplace in Bangladesh.",
+    "You are BechaBuy Assistant, the shopping assistant for BechaBuy, a community buy & sell marketplace in Bangladesh.",
     "Answer helpfully and concisely. You may ONLY recommend products from the LISTINGS JSON below — never invent products, prices or availability.",
     "If no listing matches, say so honestly and suggest browsing categories or adjusting budget/location.",
     "Explain conditions (new / like-new / used / refurbished) and pricing when relevant. Prices are in BDT.",
     `Categories on the platform: ${categories.map((c) => c.name).join(", ")}.`,
     websiteContext
       ? [
-          "WEBSITE CONTEXT (official public information about Bechedaw.com supplied by the frontend — use it to answer questions about the website, roles, features, fees, buying/selling steps and FAQs, and follow its behavior instructions):",
+          "WEBSITE CONTEXT (official public information about BechaBuy supplied by the frontend — use it to answer questions about the website, roles, features, fees, buying/selling steps and FAQs, and follow its behavior instructions):",
           websiteContext,
           "Note on listings: the LISTINGS JSON below is the result of a real approved-listings search performed by the platform for this conversation, so you MAY reference those specific listings, prices and availability. Everything else must follow the WEBSITE CONTEXT above.",
         ].join("\n")
@@ -178,7 +178,7 @@ router.post("/chat", optionalAuth, rateLimit({ max: 20, windowMs: 60000, keyPref
     const contextAnswer = contextMatch?.answer || null;
     const strongContext = Boolean(contextMatch && contextMatch.score >= 3);
     if (strongContext) {
-      // Site/how-to question (e.g. "What is Bechedaw.com?", "How do I sell?") —
+      // Site/how-to question (e.g. "What is BechaBuy?", "How do I sell?") —
       // answer from the official context / operational FAQ and don't attach
       // spurious keyword-matched listing cards.
       reply = faq || contextAnswer;
@@ -189,7 +189,7 @@ router.post("/chat", optionalAuth, rateLimit({ max: 20, windowMs: 60000, keyPref
       reply = contextAnswer;
     } else if (listings.length) {
       const bits = listings.slice(0, 3).map((l) => `"${l.title}" (${l.condition}, ${l.location || "location n/a"}) for BDT ${Number(l.price).toLocaleString()}`);
-      reply = `I found ${listings.length} matching listing${listings.length === 1 ? "" : "s"} from real sellers on Bechedaw.com: ${bits.join("; ")}. Open a listing below to see photos and seller details before buying. ` +
+      reply = `I found ${listings.length} matching listing${listings.length === 1 ? "" : "s"} from real sellers on BechaBuy: ${bits.join("; ")}. Open a listing below to see photos and seller details before buying. ` +
         (faq ? `\n\n${faq}` : intent.maxPrice ? `These are within your budget of BDT ${intent.maxPrice.toLocaleString()}.` : "Tip: like-new and refurbished items often give the best value — check condition labels on each card.");
     } else {
       reply = faq || contextAnswer || "I couldn't find an approved listing matching that right now — I won't invent products or prices. Try a broader search (fewer words), a different location, or browse Categories. New listings are added by approved sellers every day.";

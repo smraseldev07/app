@@ -6,7 +6,7 @@ import { getMongoClient, getDb, DB_NAME } from "./db.js";
 // Better Auth runs on the Express server (mounted at /api/auth).
 // Preserved from the existing project: Mongo adapter + jwt() plugin, so the
 // Express backend verifies real signed JWTs against /api/auth/jwks.
-// Roles for Bechedaw: "user" (buyer), "seller", "admin". Legacy "vendor"
+// Roles for BechaBuy: "user" (buyer), "seller", "admin". Legacy "vendor"
 // documents are normalised to "seller" by the API layer (serializeUser).
 const client = await getMongoClient();
 const db = await getDb();
@@ -24,7 +24,7 @@ function trustedOrigins() {
 }
 
 export const auth = betterAuth({
-  appName: "Bechedaw.com",
+  appName: "BechaBuy",
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:8000",
   database: mongodbAdapter(db, { client }),
   trustedOrigins: trustedOrigins(),

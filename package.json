@@ -1,7 +1,7 @@
 {
-  "name": "bechedaw-server",
+  "name": "bechabuy-server",
   "version": "1.0.0",
-  "description": "Bechedaw.com — Community Buy & Sell Marketplace API (Express + MongoDB + Better Auth + Stripe)",
+  "description": "BechaBuy — Community Buy & Sell Marketplace API (Express + MongoDB + Better Auth + Stripe)",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",

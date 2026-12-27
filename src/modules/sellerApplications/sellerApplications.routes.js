@@ -93,7 +93,7 @@ router.patch("/admin/:id/review", requireAuth, requireAdmin, async (req, res) =>
     userId: appDoc.userId, type: "sellerApplication",
     title: status === "approved" ? "Seller application approved" : "Seller application rejected",
     message: status === "approved"
-      ? `Congratulations — "${appDoc.businessName}" is now an approved seller on Bechedaw.com. You can create listings.`
+      ? `Congratulations — "${appDoc.businessName}" is now an approved seller on BechaBuy. You can create listings.`
       : `Your seller application for "${appDoc.businessName}" was rejected. You remain a buyer and can re-apply.`,
     link: status === "approved" ? "/dashboard/seller" : "/become-seller",
   });

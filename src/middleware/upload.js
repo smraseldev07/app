@@ -24,7 +24,7 @@ const MIME_TO_EXT = {
 const UPLOAD_DIR =
   process.env.UPLOAD_DIR ||
   (process.env.VERCEL
-    ? "/tmp/bechedaw-uploads"
+    ? "/tmp/bechabuy-uploads"
     : path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "uploads"));
 try {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });

@@ -209,7 +209,7 @@ router.post("/create-checkout-session", requireAuth, rateLimit({ max: 20, keyPre
   }
 
   const listing = await findById(listings, order.listingId);
-  const title = listing?.title || listing?.name || order.listingTitle || "Bechedaw listing";
+  const title = listing?.title || listing?.name || order.listingTitle || "BechaBuy listing";
   const amount = Number(order.amount);
   if (!Number.isFinite(amount) || amount <= 0) return fail(res, 400, "Invalid listing price.");
 
