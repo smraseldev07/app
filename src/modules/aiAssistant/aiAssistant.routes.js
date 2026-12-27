@@ -1,0 +1,141 @@
+import express from "express";
+import { getCollections } from "../../config/db.js";
+import { optionalAuth } from "../../middleware/authMiddleware.js";
+import { fail, escapeRegex, serializeListing, rateLimit } from "../../utils/helpers.js";
+
+// Bechedaw Assistant — backend-only AI (Gemini key never leaves the server).
+// Recommendations ALWAYS come from real approved listings in MongoDB: the
+// backend searches/filters first, then (when configured) asks Gemini to
+// explain/rank only that safe public data. If Gemini is missing or fails,
+// a helpful rule-based reply based on the same real listings is returned.
+
+const router = express.Router();
+
+const STOP = new Set(["i", "need", "want", "a", "an", "the", "under", "below", "in", "at", "for", "please", "show", "me", "find", "looking", "buy", "second", "hand", "used", "new", "bdt", "taka", "tk", "around", "near", "nearby", "to", "of", "and", "with", "is", "there", "any", "good", "best", "cheap", "price"]);
+const CITIES = ["Dhaka", "Chattogram", "Chittagong", "Sylhet", "Khulna", "Rajshahi", "Barishal", "Mymensingh", "Cumilla", "Narayanganj", "Gazipur", "Bogura", "Rangpur"];
+
+function parseIntent(message, categories) {
+  const text = String(message || "");
+  const lower = text.toLowerCase();
+  // budget: "under 30,000", "below 5000", "max 12000"
+  let maxPrice = null;
+  const m = text.replace(/,/g, "").match(/(?:under|below|max|upto|up to|within)\s*(\d{2,})/i);
+  if (m) maxPrice = Number(m[1]);
+  const location = CITIES.find((c) => lower.includes(c.toLowerCase())) || null;
+  const condition = lower.includes("like new") ? "like-new" : lower.includes("refurbished") ? "refurbished" : lower.includes("brand new") || /\bnew\b/.test(lower) ? "new" : lower.includes("used") || lower.includes("second hand") || lower.includes("second-hand") ? "used" : null;
+  const category = categories.find((c) => lower.includes(c.name.toLowerCase())) || null;
+  const keywords = lower
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !STOP.has(w) && !CITIES.some((c) => c.toLowerCase() === w))
+    .slice(0, 6);
+  return { maxPrice, location, condition, category, keywords };
+}
+
+function faqReply(lower) {
+  if (/sell|seller|listing|become a seller/.test(lower)) return "To sell on Bechedaw.com: create an account, choose \"Sell\", and submit your seller application with business details and NID/document. After an admin approves you, listings you create start as pending and go public once approved. See Become a Seller in the menu.";
+  if (/pay|stripe|checkout|payment/.test(lower)) return "Payments are completed securely with Stripe Checkout. When you click Buy Now, the price is always taken from the listing in our database — never typed in by the browser. After checkout returns, our server re-verifies the paid session with Stripe before marking your order paid. You can retry verification safely; it never double-charges.";
+  if (/review|rating/.test(lower)) return "You can leave a 1–5 star review only after your order is delivered, and only once per order. Open Dashboard → My Orders → order details to review a delivered purchase.";
+  if (/ship|deliver|delivery/.test(lower)) return "After payment is verified, your order is confirmed. The seller marks it shipped, and you confirm delivery from My Orders. Only then can you leave a review.";
+  if (/account|register|sign up|login/.test(lower)) return "Register with name, email and a password (6+ characters, upper + lower case). Choose Buy for a buyer account (active immediately) or Sell to apply as a seller (needs admin approval before listing).";
+  return null;
+}
+
+async function callGemini({ message, listings, categories }) {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+  if (!apiKey) return null;
+  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const publicListings = listings.map((l) => ({
+    id: l.id, title: l.title, description: String(l.description || "").slice(0, 200),
+    price: l.price, category: l.categoryName, condition: l.condition, location: l.location, views: l.views,
+  }));
+  const prompt = [
+    "You are Bechedaw Assistant, the shopping assistant for Bechedaw.com, a community buy & sell marketplace in Bangladesh.",
+    "Answer helpfully and concisely. You may ONLY recommend products from the LISTINGS JSON below — never invent products, prices or availability.",
+    "If no listing matches, say so honestly and suggest browsing categories or adjusting budget/location.",
+    "Explain conditions (new / like-new / used / refurbished) and pricing when relevant. Prices are in BDT.",
+    `Categories on the platform: ${categories.map((c) => c.name).join(", ")}.`,
+    `LISTINGS: ${JSON.stringify(publicListings)}`,
+    `User message: ${JSON.stringify(String(message).slice(0, 500))}`,
+  ].join("\n");
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.4, maxOutputTokens: 500 },
+      }),
+    }
+  );
+  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+  const data = await res.json().catch(() => null);
+  const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+  return text || null;
+}
+
+router.post("/chat", optionalAuth, rateLimit({ max: 20, windowMs: 60000, keyPrefix: "ai" }), async (req, res) => {
+  const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+  if (!message) return fail(res, 400, "Please describe what you are looking for.");
+  const cols = await getCollections();
+  const categories = await cols.categories.find({ isActive: { $ne: false } }).toArray();
+  const intent = parseIntent(message, categories);
+
+  const filter = { status: { $in: ["approved", "active"] } };
+  if (intent.maxPrice) filter.price = { $lte: intent.maxPrice };
+  if (intent.location) filter.location = new RegExp(escapeRegex(intent.location), "i");
+  if (intent.condition) filter.condition = intent.condition;
+  if (intent.category) filter.categoryId = String(intent.category._id);
+  if (intent.keywords.length) {
+    const rx = new RegExp(intent.keywords.map(escapeRegex).join("|"), "i");
+    filter.$or = [{ title: rx }, { name: rx }, { description: rx }];
+  }
+  let docs = await cols.listings.find(filter).sort({ views: -1, createdAt: -1 }).limit(6).toArray();
+  if (docs.length === 0 && (intent.condition || intent.location || intent.maxPrice)) {
+    // Relax condition/location, keep budget+keywords — still real DB data only.
+    const relaxed = { status: { $in: ["approved", "active"] } };
+    if (intent.maxPrice) relaxed.price = { $lte: intent.maxPrice };
+    if (intent.category) relaxed.categoryId = String(intent.category._id);
+    if (intent.keywords.length) {
+      const rx = new RegExp(intent.keywords.map(escapeRegex).join("|"), "i");
+      relaxed.$or = [{ title: rx }, { name: rx }, { description: rx }];
+    }
+    docs = await cols.listings.find(relaxed).sort({ views: -1, createdAt: -1 }).limit(6).toArray();
+  }
+
+  const listings = docs.map((d) => serializeListing(d));
+  const lower = message.toLowerCase();
+  const faq = faqReply(lower);
+
+  let reply = null;
+  let source = "rules";
+  try {
+    reply = await callGemini({ message, listings, categories });
+    if (reply) source = "gemini";
+  } catch (e) {
+    console.warn("Gemini call failed, using fallback:", e?.message);
+  }
+
+  if (!reply) {
+    if (faq && listings.length === 0) {
+      reply = faq;
+    } else if (listings.length) {
+      const bits = listings.slice(0, 3).map((l) => `"${l.title}" (${l.condition}, ${l.location || "location n/a"}) for BDT ${Number(l.price).toLocaleString()}`);
+      reply = `I found ${listings.length} matching listing${listings.length === 1 ? "" : "s"} from real sellers on Bechedaw.com: ${bits.join("; ")}. Open a listing below to see photos and seller details before buying. ` +
+        (faq ? `\n\n${faq}` : intent.maxPrice ? `These are within your budget of BDT ${intent.maxPrice.toLocaleString()}.` : "Tip: like-new and refurbished items often give the best value — check condition labels on each card.");
+    } else {
+      reply = faq || "I couldn't find an approved listing matching that right now — I won't invent products or prices. Try a broader search (fewer words), a different location, or browse Categories. New listings are added by approved sellers every day.";
+    }
+  }
+
+  res.json({ success: true, reply, listings, source, intent: { maxPrice: intent.maxPrice, location: intent.location, condition: intent.condition, category: intent.category?.name || null, keywords: intent.keywords } });
+});
+
+router.get("/suggestions", async (req, res) => {
+  const cols = await getCollections();
+  const docs = await cols.listings.find({ status: { $in: ["approved", "active"] } }).sort({ views: -1 }).limit(6).toArray();
+  res.json({ success: true, listings: docs.map((d) => serializeListing(d)) });
+});
+
+export default router;
